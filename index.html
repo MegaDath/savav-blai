@@ -517,7 +517,8 @@ function Sgt(ctx){
     if(a==='add')return openEd(null);
     if(a==='share'){
       const link=location.origin+location.pathname+'#'+PC;
-      const text=`סבב בלאי ${PN} · ממלאים כאן: ${link}. אחרי השליחה כותבים על השקית את המספר והשם ומביאים לסמל.`;
+      // link on its own line: trailing punctuation would get swallowed into the URL by WhatsApp
+      const text=`סבב בלאי ${PN}\nאחרי השליחה כותבים על השקית את המספר והשם ומביאים לסמל.\nממלאים כאן:\n${link}`;
       return window.open('https://wa.me/?text='+encodeURIComponent(text),'_blank','noopener');
     }
     if(a==='toggle'){armed=null;b.disabled=true;try{D.open=await act('toggle_open',{p_open:!D.open})}catch(x){return}return render()}
@@ -582,7 +583,7 @@ function Landing(){
   root.innerHTML='<div class="app"><div class="msg"><h1>סבב בלאי</h1><p>כדי להגיש, פתח את הלינק שהסמל שלח בקבוצה.</p></div></div>';
 }
 window.addEventListener('hashchange',()=>location.reload());
-const route=location.hash.slice(1).toLowerCase();
+const route=location.hash.slice(1).toLowerCase().replace(/[^a-z0-9]/g,''); // tolerate "#1a." or "#1a)" from chat apps
 if(PLATOONS.includes(route))Soldier(route);
 else if(route==='sgt')SgtEntry();
 else if(route==='admin')AdminEntry();
