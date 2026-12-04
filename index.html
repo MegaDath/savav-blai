@@ -134,6 +134,22 @@ input[type=text],input[type=search],input[type=password],input[type=tel]{font:in
 .kpis.two{grid-template-columns:repeat(2,minmax(0,1fr))}
 .newpin{background:var(--inbg);border-radius:12px;padding:10px 12px;margin-top:10px;font-weight:600}
 .newpin b{font-size:26px;letter-spacing:.15em}
+/* projector page */
+.show{display:grid;grid-template-columns:300px 420px minmax(0,1fr);gap:28px;height:100vh;padding:20px 28px;box-sizing:border-box}
+.side{display:flex;flex-direction:column;gap:16px;align-items:center;justify-content:center;text-align:center}
+.sh-t{font-size:48px}
+.sh-s{font-size:22px;line-height:1.35;color:var(--mute);margin:0}
+.qr{width:260px;height:260px;border:2px solid var(--line);border-radius:18px;padding:8px;display:flex;align-items:center;justify-content:center;background:#fff}
+.qr svg{width:100%;height:100%}
+.sh-url{font-size:16px;font-weight:700;direction:ltr;overflow-wrap:anywhere}
+.cnt-big{margin-top:8px}.cnt-big b{display:block;font-size:84px;line-height:1;font-weight:800;color:var(--ac)}.cnt-big span{font-size:20px;color:var(--mute);font-weight:600}
+.phonecol{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:0}
+.phone{width:400px;height:min(840px,calc(100vh - 90px));border:12px solid #1d2a2e;border-radius:46px;overflow:hidden;background:#fff;flex:none}
+.phone iframe{width:100%;height:100%;border:0;display:block}
+.sgt{height:calc(100vh - 40px);overflow:auto;border:1px solid var(--line);border-radius:22px}
+.sgt .wrap{max-width:900px;zoom:1.22}
+@media(max-width:1400px){.sgt .wrap{zoom:1}}
+@media(max-width:1400px){.show{grid-template-columns:230px 370px minmax(0,1fr);gap:18px;padding:14px 18px}.qr{width:210px;height:210px}.phone{width:360px}.sh-t{font-size:38px}.sh-s{font-size:19px}.cnt-big b{font-size:64px}}
 @media(max-width:520px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}table{font-size:15px}.pls{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:no-preference){button{transition:transform .09s ease,background .15s,border-color .15s}button:active{transform:scale(.96)}button.on:active,button:disabled:active{transform:none}.anim{animation:in .2s ease}@keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}}
 </style>
@@ -321,15 +337,20 @@ function Login(kind,onOk){
 }
 
 /* ================= sergeant ================= */
-// ctx: {token, platoon?, ro?, back?}. ro = admin's view-only mode.
+// ctx: {token, platoon?, ro?, back?, demo?, host?, onData?}. ro = admin's view-only mode.
+// demo = projector mode: reads the demo platoon live, sergeant actions stay local to this screen.
 function Sgt(ctx){
-  useCss('css-sgt');document.title='מסך סמל';
-  root.innerHTML=`<div class="wrap">
+  useCss('css-sgt');if(!ctx.demo)document.title='מסך סמל';
+  const host=ctx.host||root;
+  host.innerHTML=`<div class="wrap">
   <header><div class="row"><h1 id="ttl">מסך סמל</h1></div><div class="row" id="round"></div></header>
   <nav class="tabs" aria-label="תצוגה"><button data-tab="sum" class="on">סיכום</button><button data-tab="bags">שקיות</button><button data-tab="fill">מילוי</button></nav>
   <main id="view"><div class="empty">טוען…</div></main>
-  <p class="mute" style="text-align:center;margin-top:28px">${ctx.ro?'':'<button class="ghost" data-a="logout">יציאה מהמכשיר</button>'}</p></div>`;
+  <p class="mute" style="text-align:center;margin-top:28px">${ctx.ro||ctx.demo?'':'<button class="ghost" data-a="logout">יציאה מהמכשיר</button>'}</p></div>`;
   sheet.innerHTML='';
+  const stOv=new Map(),hidden=new Set();let hideNames=false;
+  const nm=b=>hideNames?`חייל ${b.n}`:b.name;
+  const applyOv=d=>{d.bags=d.bags.filter(b=>!hidden.has(b.id)).map(b=>stOv.has(b.id)?{...b,st:stOv.get(b.id)}:b)};
   const view=document.getElementById('view'),tabsEl=document.querySelector('.tabs'),fillTab=tabsEl.querySelector('[data-tab="fill"]');
   let D=null,live=null,HIST=null,hasHist=false,PN='',PC='',hist=false,bulk=null,tab='sum',lastView='',q='',flt='all',edit=null,armed=null,fillIdx=0,lastJson='',alive=true;
   const rd=()=>ctx.platoon?{p_token:ctx.token,p_platoon:ctx.platoon}:{p_token:ctx.token};
@@ -343,22 +364,26 @@ function Sgt(ctx){
   }
   async function load(quiet){
     try{
-      const s=await rpc('sgt_state',rd());if(!alive)return;
+      const s=ctx.demo?{name:'הדגמה',platoon:'demo',has_history:false,current:await rpc('demo_state')}:await rpc('sgt_state',rd());if(!alive)return;
       PN=s.name;PC=s.platoon;hasHist=s.has_history;
       const js=JSON.stringify(s.current);
       if(quiet&&js===lastJson)return;
       lastJson=js;
       const nd=toD(s.current);
+      if(ctx.demo)applyOv(nd);
       if(live){live=nd;return}
       if(D&&D.id!==nd.id)fillIdx=0;
       D=nd;
+      if(ctx.onData)ctx.onData(D);
       if(quiet&&(edit||bulk||hist||document.activeElement&&document.activeElement.id==='q'))return;
       render();
     }catch(e){if(!quiet||e.code==='auth')fail(e)}
   }
-  async function act(fn,a){try{return await rpc(fn,{p_token:ctx.token,...a})}catch(e){fail(e);if(alive){lastJson='';await load()}throw e}}
+  async function act(fn,a){
+    if(ctx.demo){if(fn==='delete_bag')hidden.add(a.p_bag);D.bags.forEach(b=>stOv.set(b.id,b.st));return}
+    try{return await rpc(fn,{p_token:ctx.token,...a})}catch(e){fail(e);if(alive){lastJson='';await load()}throw e}}
   const quietAct=(fn,a)=>act(fn,a).catch(()=>{});
-  const timer=setInterval(()=>{if(alive&&document.visibilityState==='visible'&&!live)load(true)},15000);
+  const timer=setInterval(()=>{if(alive&&document.visibilityState==='visible'&&!live)load(true)},ctx.demo?3000:15000);
   const onVis=()=>{if(alive&&document.visibilityState==='visible'&&!live)load(true)};
   document.addEventListener('visibilitychange',onVis);
 
@@ -377,6 +402,7 @@ function Sgt(ctx){
     const noFill=!!(live||RO());fillTab.style.display=noFill?'none':'';tabsEl.classList.toggle('two',noFill);
     const el=document.getElementById('round');
     if(live){el.innerHTML=`<span style="font-size:20px;font-weight:800">סבב ${D.round} · ${esc(D.date)}</span><span class="pill p-closed">סבב קודם</span><span class="sp"></span><button class="pri" data-a="exitpast">חזרה לסבב הנוכחי</button>`;return}
+    if(ctx.demo){el.innerHTML=`<span style="font-size:20px;font-weight:800">סבב הדגמה</span><span class="pill p-open">פתוח להגשות</span><span class="sp"></span><button data-a="names">${hideNames?'הצג שמות':'הסתר שמות'}</button>`;return}
     if(RO()){el.innerHTML=`<span style="font-size:20px;font-weight:800">סבב ${D.round}</span><span class="pill ${D.open?'p-open':'p-closed'}">${D.open?'פתוח להגשות':'סגור להגשות'}</span><span class="sp"></span>${hasHist?'<button data-a="history">סבבים קודמים</button>':''}<button class="pri" data-a="admback">חזרה לניהול</button>`;return}
     el.innerHTML=`<span style="font-size:20px;font-weight:800">סבב ${D.round}</span><span class="pill ${D.open?'p-open':'p-closed'}">${D.open?'פתוח להגשות':'סגור להגשות'}</span><span class="sp"></span>
     <button class="pri" data-a="share">שלח לחיילים</button><button data-a="toggle">${D.open?'סגור הגשות':'פתח הגשות'}</button><button data-a="newround">${armed==='new'?'בטוח? לחץ שוב':'סבב חדש'}</button>${hasHist?'<button data-a="history">סבבים קודמים</button>':''}`;
@@ -385,7 +411,7 @@ function Sgt(ctx){
     if(RO())return '';
     const open=D.bags.filter(b=>b.st!=='out'),out=count('out');if(!open.length)return '';
     return `<div class="card"><h2>${out?`עוד לא הוחזרו · ${open.length}`:'החזרה לחיילים'}</h2>
-    ${out&&open.length<=10?open.map(b=>`<div class="row" style="border-bottom:1px solid var(--line);padding:6px 0"><b style="font-size:22px;min-width:40px;text-align:center">${b.n}</b><span>${esc(b.name)}</span><span class="sp"></span><button data-ret="${b.n}">הוחזרה</button></div>`).join(''):`<p class="mute" style="margin:4px 0 10px">מחזירים לכל המחלקה ביחד? מסמנים הכל בלחיצה אחת, ומוציאים רק את מי שלא קיבל.</p><button class="pri wide" data-a="bulk">החזרתי לכולם</button>`}</div>`;
+    ${out&&open.length<=10?open.map(b=>`<div class="row" style="border-bottom:1px solid var(--line);padding:6px 0"><b style="font-size:22px;min-width:40px;text-align:center">${b.n}</b><span>${esc(nm(b))}</span><span class="sp"></span><button data-ret="${b.n}">הוחזרה</button></div>`).join(''):`<p class="mute" style="margin:4px 0 10px">מחזירים לכל המחלקה ביחד? מסמנים הכל בלחיצה אחת, ומוציאים רק את מי שלא קיבל.</p><button class="pri wide" data-a="bulk">החזרתי לכולם</button>`}</div>`;
   }
   function sumView(){
     return `${retCard()}<div class="kpis"><div class="kpi"><b>${D.bags.length}</b><span>שקיות</span></div><div class="kpi"><b>${count('sub')}</b><span>עוד לא אצלי</span></div><div class="kpi"><b>${count('in')+count('ready')}</b><span>אצלי</span></div><div class="kpi"><b>${count('out')}</b><span>הוחזרו</span></div></div>
@@ -396,13 +422,13 @@ function Sgt(ctx){
   function bagsView(){
     const s=q.trim(),view=!!(live||RO());
     const list=D.bags.filter(b=>(flt==='all'||b.st===flt)&&(!s||b.name.includes(s)||String(b.n)===s));
-    return `<div class="row" style="margin-top:14px"><input type="search" id="q" placeholder="חיפוש לפי שם או מספר" value="${esc(q)}" style="flex:1">${view?'':'<button data-a="add">+ שקית</button>'}</div>
+    return `<div class="row" style="margin-top:14px"><input type="search" id="q" placeholder="חיפוש לפי שם או מספר" value="${esc(q)}" style="flex:1">${view||ctx.demo?'':'<button data-a="add">+ שקית</button>'}</div>
     ${!RO()&&D.bags.some(b=>b.st!=='out')?'<button class="pri wide" data-a="bulk" style="margin-top:10px">החזרתי לכולם</button>':''}
     <div class="chips" style="margin-top:10px">${[['all','הכל']].concat(ST).map(([v,t])=>`<button data-f="${v}" class="${flt===v?'on':''}">${t} ${v==='all'?D.bags.length:count(v)}</button>`).join('')}</div>
     <div id="list">${list.length?list.map(b=>`<div class="bag"><div class="no">${b.n}</div>
-     <div class="nm">${esc(b.name)}<span class="sp"></span>${view?`<span class="tag ${b.st==='out'?'t-in':'t-out'}">${ST.find(x=>x[0]===b.st)[1]}</span>`:`<button class="ghost" style="min-height:36px;padding:0 6px" data-ed="${b.n}">תיקון</button>`}</div>
+     <div class="nm">${esc(nm(b))}<span class="sp"></span>${view?`<span class="tag ${b.st==='out'?'t-in':'t-out'}">${ST.find(x=>x[0]===b.st)[1]}</span>`:ctx.demo?`<button class="ghost" style="min-height:36px;padding:0 6px" data-hide="${b.id}">הסתר</button>`:`<button class="ghost" style="min-height:36px;padding:0 6px" data-ed="${b.n}">תיקון</button>`}</div>
      <div class="it">${[itemTxt(b.sh,'חולצה'),itemTxt(b.pa,'מכנס')].filter(Boolean).join(' &nbsp;·&nbsp; ')}</div>
-     ${view?'':`<div class="seg">${ST.map(([v,t])=>`<button data-st="${b.n}" data-v="${v}" class="${b.st===v?'on':''}" aria-pressed="${b.st===v}">${t}</button>`).join('')}</div>`}</div>`).join(''):`<div class="empty">${D.bags.length?'אין שקיות להצגה.':'עוד אין הגשות. לחץ "שלח לחיילים" כדי לשלוח את הלינק.'}</div>`}</div>`;
+     ${view?'':`<div class="seg">${ST.map(([v,t])=>`<button data-st="${b.n}" data-v="${v}" class="${b.st===v?'on':''}" aria-pressed="${b.st===v}">${t}</button>`).join('')}</div>`}</div>`).join(''):`<div class="empty">${D.bags.length?'אין שקיות להצגה.':(ctx.demo?'עוד אין הגשות. סורקים את הקוד וממלאים.':'עוד אין הגשות. לחץ "שלח לחיילים" כדי לשלוח את הלינק.')}</div>`}</div>`;
   }
   function shirtSvg(i){const h=HE[i],f=[0,58,50,40,32,26][h.length]+6;return `<svg width="150" height="124" viewBox="0 0 200 165" aria-hidden="true"><path d="M72 8 Q100 26 128 8 L172 30 L192 70 L160 84 L152 68 L152 158 L48 158 L48 68 L40 84 L8 70 L28 30 Z" fill="#fff" stroke="#1d2a2e" stroke-width="3" stroke-linejoin="round"/><path d="M72 8 Q100 30 128 8" fill="none" stroke="#1d2a2e" stroke-width="3"/><text x="100" y="${118+f*.15}" text-anchor="middle" font-family="Heebo,sans-serif" font-weight="800" font-size="${f}" fill="#0b7a8c">${h}</text></svg>`}
   function pantsSvg(i){const h=HE[i],f=[0,40,34,28,22,18][h.length]+4;return `<svg width="110" height="141" viewBox="0 0 160 205" aria-hidden="true"><path d="M22 6 L138 6 L146 198 L98 198 L82 74 L78 74 L62 198 L14 198 Z" fill="#fff" stroke="#1d2a2e" stroke-width="3" stroke-linejoin="round"/><path d="M21 24 L139 24" stroke="#1d2a2e" stroke-width="3"/><text x="80" y="62" text-anchor="middle" font-family="Heebo,sans-serif" font-weight="800" font-size="${f}" fill="#0b7a8c">${h}</text></svg>`}
@@ -413,7 +439,7 @@ function Sgt(ctx){
     if(fillIdx>=Q.length)fillIdx=0;const b=Q[fillIdx];
     const fig=(it,svg,w)=>it?`<figure>${svg(it.want)}<figcaption>${w}${it.torn?' · קרוע':''}</figcaption></figure>`:'';
     return `<div class="card fill"><div class="row" style="width:100%"><span class="mute">נשארו ${Q.length} למילוי · מוכנות ${ready}</span></div>
-    <div class="big">${b.n}</div><div class="who">${esc(b.name)}</div>
+    <div class="big">${b.n}</div><div class="who">${esc(nm(b))}</div>
     <div class="outfit">${fig(b.sh,shirtSvg,'חולצה')}${fig(b.pa,pantsSvg,'מכנס')}</div>
     <p class="mute" style="margin:0">להוציא מהשקית: ${[b.sh?`חולצה ${HE[b.sh.have]}`:'',b.pa?`מכנס ${HE[b.pa.have]}`:''].filter(Boolean).join(', ')}</p>
     <button class="pri wide" data-a="filled" data-n="${b.n}">בוצע ← הבאה</button>${Q.length>1?'<button class="ghost" data-a="skip">דלג לשקית הבאה</button>':''}</div>`;
@@ -452,7 +478,7 @@ function Sgt(ctx){
   }
   function openBulk(){bulk={keep:new Set(),q:''};drawBulk()}
   function bulkLabel(){const n=D.bags.filter(b=>b.st!=='out').length,k=bulk.keep.size;return `אשר · ${n-k} הוחזרו${k?`, ${k} עדיין אצלי`:''}`}
-  function bulkRows(){const s=bulk.q.trim();return D.bags.filter(b=>b.st!=='out'&&(!s||b.name.includes(s)||String(b.n)===s)).map(b=>{const k=bulk.keep.has(b.n);return `<button class="brow${k?' keep':''}" data-k="${b.n}" aria-pressed="${k}"><b>${b.n}</b><span>${esc(b.name)}</span><span class="sp"></span><span class="bs">${k?'עדיין אצלי':'הוחזרה ✓'}</span></button>`}).join('')||'<div class="empty">לא נמצא.</div>'}
+  function bulkRows(){const s=bulk.q.trim();return D.bags.filter(b=>b.st!=='out'&&(!s||b.name.includes(s)||String(b.n)===s)).map(b=>{const k=bulk.keep.has(b.n);return `<button class="brow${k?' keep':''}" data-k="${b.n}" aria-pressed="${k}"><b>${b.n}</b><span>${esc(nm(b))}</span><span class="sp"></span><span class="bs">${k?'עדיין אצלי':'הוחזרה ✓'}</span></button>`}).join('')||'<div class="empty">לא נמצא.</div>'}
   function drawBulk(){
     if(!bulk){sheet.innerHTML='';return}
     const n=D.bags.filter(b=>b.st!=='out').length;
@@ -505,7 +531,7 @@ function Sgt(ctx){
 
   /* page clicks */
   H.click=async e=>{
-    const b=e.target.closest('button');if(!b||!root.contains(b)||b.disabled||!D)return;
+    const b=e.target.closest('button');if(!b||!host.contains(b)||b.disabled||!D)return;
     if(b.dataset.tab){if(tab===b.dataset.tab)return;setTab(b.dataset.tab);armed=null;return render()}
     if(b.dataset.f){if(flt===b.dataset.f)return;flt=b.dataset.f;return render()}
     if(b.dataset.st){const bag=byN(b.dataset.st);if(bag.st===b.dataset.v)return;bag.st=b.dataset.v;b.parentNode.querySelectorAll('button').forEach(x=>{const on=x===b;x.classList.toggle('on',on);x.setAttribute('aria-pressed',on)});
@@ -513,7 +539,9 @@ function Sgt(ctx){
       return quietAct('set_status',{p_bag:bag.id,p_status:bag.st})}
     if(b.dataset.ret){const bag=byN(b.dataset.ret);bag.st='out';render();return quietAct('set_status',{p_bag:bag.id,p_status:'out'})}
     if(b.dataset.ed){return openEd(byN(b.dataset.ed))}
+    if(b.dataset.hide){hidden.add(+b.dataset.hide);D.bags=D.bags.filter(x=>x.id!==+b.dataset.hide);if(ctx.onData)ctx.onData(D);return render()}
     const a=b.dataset.a;
+    if(a==='names'){hideNames=!hideNames;return render()}
     if(a==='add')return openEd(null);
     if(a==='share'){
       const link=location.origin+location.pathname+'#'+PC;
@@ -557,16 +585,23 @@ function Admin(tok){
       <div class="row" style="margin-top:12px"><button class="pri" data-open="${p.code}" style="flex:1">מסך הסמל</button><button data-pin="${p.code}">${armed===p.code?'בטוח? לחץ שוב':'איפוס PIN'}</button></div>
       ${pins[p.code]?`<div class="newpin">PIN חדש: <b>${pins[p.code]}</b><br><span class="mute">מסור לסמל. הכניסה הקודמת שלו בוטלה.</span></div>`:''}</div>`}).join('')}</div>
     <div class="card"><div class="row"><h2>אפסנקול · כל הפלוגה</h2><span class="sp"></span><button class="pri" data-a="copy">העתק</button></div><pre>${esc(allWh())}</pre>
-    <p class="mute" style="margin:0">לפי הסבב הנוכחי של כל מחלקה.</p></div>`;
+    <p class="mute" style="margin:0">לפי הסבב הנוכחי של כל מחלקה.</p></div>
+    <div class="card"><div class="row"><h2>הדגמה למקרן</h2><span class="sp"></span><span class="mute">${demoN} הגשות בהדגמה</span></div>
+    <p class="mute" style="margin:6px 0 10px">מחלקה נפרדת לגמרי. מה שמוגש בה לא נוגע במחלקות האמיתיות.</p>
+    <div class="row"><button class="pri" data-a="show" style="flex:1">פתח מסך הצגה</button><button data-a="demoreset">${armed==='demo'?'בטוח? לחץ שוב':'מחק את הגשות ההדגמה'}</button></div></div>`;
   }
+  let demoN=0;
   function out(){store.del('bl-admin');AdminEntry()}
-  async function load(){try{P=await rpc('admin_overview',{p_token:tok});render()}catch(e){if(e.code==='auth')return out();view.innerHTML=`<div class="empty">${esc(msg(e))}</div>`}}
+  async function load(){try{const[p,d]=await Promise.all([rpc('admin_overview',{p_token:tok}),rpc('demo_state')]);P=p;demoN=d.bags.length;render()}catch(e){if(e.code==='auth')return out();view.innerHTML=`<div class="empty">${esc(msg(e))}</div>`}}
   H.click=async e=>{
     const b=e.target.closest('button');if(!b||!root.contains(b)||b.disabled)return;
     if(b.dataset.open)return Sgt({token:tok,platoon:b.dataset.open,ro:true,back:()=>Admin(tok)});
     if(b.dataset.pin){const c=b.dataset.pin;if(armed!==c){armed=c;return render()}armed=null;b.disabled=true;
       try{pins[c]=await rpc('reset_pin',{p_token:tok,p_platoon:c})}catch(x){if(x.code==='auth')return out();toast(msg(x))}return render()}
     if(b.dataset.a==='copy')return copyBtn(b,allWh());
+    if(b.dataset.a==='show'){location.hash='show';return}
+    if(b.dataset.a==='demoreset'){if(armed!=='demo'){armed='demo';return render()}armed=null;b.disabled=true;
+      try{await rpc('demo_reset',{p_token:tok});toast('הגשות ההדגמה נמחקו')}catch(x){if(x.code==='auth')return out();toast(msg(x))}return load()}
     if(b.dataset.a==='logout'){rpc('logout',{p_token:tok}).catch(()=>{});return out()}
   };
   load();
@@ -577,6 +612,38 @@ function AdminEntry(){
   Login('admin',r=>{store.set('bl-admin',r.token);Admin(r.token)});
 }
 
+/* ================= projector presentation ================= */
+// QR on the left, a live soldier phone in the middle, the demo sergeant screen on the right.
+function Show(){
+  useCss('css-sgt');document.title='סבב בלאי · הדגמה';
+  const url=location.origin+location.pathname+'#demo';
+  root.innerHTML=`<div class="show">
+   <aside class="side">
+     <h1 class="sh-t">סבב בלאי</h1>
+     <p class="sh-s">סורקים עם המצלמה,<br>ממלאים, ורואים את זה כאן</p>
+     <div class="qr" id="qr" role="img" aria-label="קוד QR לטופס ההדגמה"></div>
+     <div class="sh-url">${esc(url.replace(/^https?:\/\//,''))}</div>
+     <div class="cnt-big"><b id="cnt">0</b><span>הגישו עד עכשיו</span></div>
+   </aside>
+   <div class="phonecol">
+     <div class="phone"><iframe id="ph" src="${esc(url)}" title="מסך חייל"></iframe></div>
+     <button class="ghost" data-a="phreset">טלפון חדש</button>
+   </div>
+   <section class="sgt" id="sgtHost"></section></div>`;
+  const cnt=document.getElementById('cnt');
+  Sgt({demo:true,host:document.getElementById('sgtHost'),onData:d=>cnt.textContent=d.bags.length});
+  // the demo screen's own click handler stays; add the phone reset next to it
+  const sgtClick=H.click;
+  H.click=e=>{const b=e.target.closest('button');
+    if(b&&b.dataset.a==='phreset'){store.del('bl-tok-demo');document.getElementById('ph').src=location.origin+location.pathname+'?r='+Date.now()+'#demo';return}
+    return sgtClick&&sgtClick(e)};
+  const s=document.createElement('script');
+  s.src='https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js';
+  s.onload=()=>{const q=qrcode(0,'M');q.addData(url);q.make();document.getElementById('qr').innerHTML=q.createSvgTag({cellSize:8,margin:2,scalable:true})};
+  s.onerror=()=>{document.getElementById('qr').innerHTML='<p class="mute">אין חיבור לקוד QR. רשמו את הכתובת למטה.</p>'};
+  document.head.appendChild(s);
+}
+
 /* ================= router ================= */
 function Landing(){
   useCss('css-sol');
@@ -584,7 +651,8 @@ function Landing(){
 }
 window.addEventListener('hashchange',()=>location.reload());
 const route=location.hash.slice(1).toLowerCase().replace(/[^a-z0-9]/g,''); // tolerate "#1a." or "#1a)" from chat apps
-if(PLATOONS.includes(route))Soldier(route);
+if(PLATOONS.includes(route)||route==='demo')Soldier(route);
+else if(route==='show')Show();
 else if(route==='sgt')SgtEntry();
 else if(route==='admin')AdminEntry();
 else Landing();
